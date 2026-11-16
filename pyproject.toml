@@ -1,0 +1,21 @@
+[project]
+name = "projgen"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Pedraugust0", email = "13pedroaugusto11@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = ["typer", "rich", "jinja2", "pydantic", "pydantic-settings", "platformdirs"]
+
+[dependency-groups]
+test = ["pytest", "pytest-cov", "pytest-mock", "syrupy", "hypothesis"]
+qa = ["ruff", "mypy", "pre-commit", "pip-audit"]
+
+[project.scripts]
+projgen = "projgen.cli.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
