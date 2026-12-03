@@ -27,12 +27,12 @@ inputs → settings → context → plan → render → write → report
 
 | Principle | Consequence |
 |-----------|-------------|
-| Thin CLI, rich core (NFR-042) | Commands only parse input and call services. All logic is testable without the CLI framework. |
+| Thin CLI, rich core | Commands only parse input and call services. All logic is testable without the CLI framework. |
 | Pure core, impure edges | Planning and rendering are pure functions of their inputs. Only the `filesystem`, `git` and `prompt` adapters perform I/O. |
 | Validate at the boundary | Raw input is converted into Pydantic models once; everything inside works with trusted, typed data. |
-| Plan before acting | Rendering and conflict detection produce a `GenerationPlan`; dry-run simply stops before the write step (FR-031, NFR-012). |
+| Plan before acting | Rendering and conflict detection produce a `GenerationPlan`; dry-run simply stops before the write step. |
 | Dependency direction | `cli → services → domain`, adapters implement interfaces owned by the core. Nothing in the core imports Typer, Rich or `questionary`. |
-| Data-driven extensibility | New artifacts are declared in a preset manifest, not hard-coded in the CLI (FR-070). |
+| Data-driven extensibility | New artifacts are declared in a preset manifest, not hard-coded in the CLI. |
 
 ## 2. System context
 
@@ -49,40 +49,7 @@ flowchart LR
 projgen has no network access and no persistent state beyond the files it generates and optional
 configuration files.
 
-## 3. Layered structure
-
-```mermaid
-flowchart TD
-    subgraph Presentation
-        CLI[cli/ - Typer commands]
-        UI[ui/ - Rich console, prompts]
-    end
-    subgraph Application
-        SVC[services/ - use cases]
-    end
-    subgraph Domain
-        MOD[models/ - Pydantic]
-        PLAN[planning/ - pure logic]
-    end
-    subgraph Infrastructure
-        TPL[templating/ - Jinja2]
-        FS[filesystem/ - safe writer]
-        GIT[git/ - subprocess adapter]
-        CFG[config/ - pydantic-settings]
-    end
-    CLI --> SVC
-    UI --> SVC
-    SVC --> MOD
-    SVC --> PLAN
-    SVC --> TPL
-    SVC --> FS
-    SVC --> GIT
-    CLI --> CFG
-    CFG --> MOD
-    PLAN --> MOD
-```
-
-## 4. Proposed repository layout
+## 3. Proposed repository layout
 
 ```
 projgen/
@@ -140,9 +107,9 @@ projgen/
     └── snapshots/             # syrupy golden files for generated artifacts
 ```
 
-## 5. Module reference
+## 4. Module reference
 
-### 5.1 `cli/` — presentation layer
+### 4.1 `cli/` — presentation layer
 
 **Responsibility:** declare commands, options and arguments; translate them into service calls;
 map exceptions to exit codes. Contains *no* business logic (NFR-042).
@@ -159,7 +126,7 @@ map exceptions to exit codes. Contains *no* business logic (NFR-042).
 subclasses, prints a friendly message through the reporter, and exits with the mapped code;
 unexpected exceptions are shown as a short message unless `--debug` is set.
 
-### 5.2 `ui/` — terminal interaction
+### 4.2 `ui/` — terminal interaction
 
 | Component | Responsibility |
 |-----------|----------------|
@@ -167,7 +134,7 @@ unexpected exceptions are shown as a short message unless `--debug` is set.
 | `prompts.py` | Defines a `Prompter` protocol (`ask_text`, `ask_choice`, `ask_confirm`, `ask_multi`) with an interactive implementation and a non-interactive one that raises a validation error for missing values. Tests inject a scripted fake. |
 | `reporters.py` | Renders `GenerationReport` as a Rich table (default), plain text, or JSON (FR-052, FR-055), and shows diffs (FR-033). |
 
-### 5.3 `config/` — layered settings
+### 4.3 `config/` — layered settings
 
 Implements FR-040…FR-043 with `pydantic-settings`.
 
@@ -180,7 +147,7 @@ Implements FR-040…FR-043 with `pydantic-settings`.
   CLI flags are applied by passing them as init kwargs only when explicitly provided.
 - `config show` uses the same machinery but records which source supplied each field.
 
-### 5.4 `models/` — domain models (Pydantic v2)
+### 4.4 `models/` — domain models (Pydantic v2)
 
 All models are immutable (`frozen=True`) and strict where practical.
 
@@ -194,7 +161,7 @@ All models are immutable (`frozen=True`) and strict where practical.
 | `GenerationPlan` | Ordered `list[PlannedFile]`, derived summary counts. |
 | `FileResult` / `GenerationReport` | Outcome per file (`created`, `skipped`, `overwritten`, `backed_up`, `unchanged`, `failed`), overall status, dry-run flag. |
 
-### 5.5 `planning/` — pure planning logic
+### 4.5 `planning/` — pure planning logic
 
 - `planner.build_plan(preset, metadata, selection, target_dir, reader)` selects artifacts
   (`--only` / `--skip` / defaults), renders them through the template engine, and compares each
@@ -204,7 +171,7 @@ All models are immutable (`frozen=True`) and strict where practical.
   (skip / overwrite / backup), asking the user only when the strategy is `ask` and the session is
   interactive. Identical content is classified `unchanged`, which makes runs idempotent (NFR-011).
 
-### 5.6 `templating/` — rendering
+### 4.6 `templating/` — rendering
 
 | Component | Responsibility |
 |-----------|----------------|
@@ -215,65 +182,24 @@ All models are immutable (`frozen=True`) and strict where practical.
 Destination paths are templates too (e.g. `{{ docs_dir }}/architecture.md`), rendered with the same
 engine and then validated by `safe_path`.
 
-### 5.7 `filesystem/` — safe I/O
+### 4.7 `filesystem/` — safe I/O
 
 | Component | Responsibility |
 |-----------|----------------|
 | `safe_path.py` | `resolve_inside(target_dir, relative)` normalizes the path and raises `UnsafePathError` if the result escapes the target directory, is absolute, or crosses a symlink leaving the root (FR-035, NFR-061). The most heavily tested module (property tests). |
 | `writer.py` | `Writer` protocol with two implementations: `DiskWriter` (creates parent dirs, writes to a temp file in the same directory then `os.replace` for atomicity — FR-034; `.bak` backups — FR-032; UTF-8 + configured newlines — NFR-032) and `DryRunWriter` (records actions only — FR-031). |
 
-### 5.8 `git/` — optional integration
+### 4.8 `git/` — optional integration
 
 `GitAdapter` wraps `subprocess.run(["git", ...])` with `shell=False`, explicit `cwd`, timeouts and
 typed results. Operations: `is_repo`, `config_get(key)`, `init(branch)`, `create_branch`,
 `commit_all(message)`, `remote_url()`. If `git` is not installed the adapter reports `unavailable`
 and callers degrade gracefully (FR-007, FR-060…062). Defined behind a protocol so tests use a fake.
 
-### 5.9 `services/` — application use cases
-
-`InitService.run(request) -> GenerationReport` is the orchestrator:
-
-```mermaid
-sequenceDiagram
-    actor U as User
-    participant C as cli.init_cmd
-    participant S as InitService
-    participant CF as config.Settings
-    participant P as Prompter
-    participant PL as planner
-    participant T as templating.engine
-    participant W as Writer
-    participant G as GitAdapter
-    participant R as Reporter
-
-    U->>C: projgen init [PATH] [options]
-    C->>CF: load layered settings (flags > env > files)
-    C->>S: run(InitRequest)
-    S->>G: infer defaults (author, remote)
-    S->>P: ask for missing metadata (interactive only)
-    S->>S: validate → ProjectMetadata
-    S->>PL: build_plan(preset, metadata, selection)
-    PL->>T: render each artifact (in memory)
-    T-->>PL: contents
-    PL-->>S: GenerationPlan
-    S->>PL: resolve conflicts (strategy / prompt)
-    alt dry-run
-        S->>W: DryRunWriter.apply(plan)
-    else normal
-        S->>W: DiskWriter.apply(plan)
-        S->>G: optional git init / commit
-    end
-    W-->>S: results
-    S-->>C: GenerationReport
-    C->>R: render summary
-    R-->>U: table / JSON
-    C-->>U: exit code
-```
-
 Other services: `PresetService` (discover, load and validate presets and manifests; powers
 `presets list` and `validate`) and `ConfigService` (effective-config report).
 
-### 5.10 `errors.py` — error model
+### 4.9 `errors.py` — error model
 
 ```
 ProjgenError                      exit 1
@@ -289,9 +215,9 @@ Each error carries `message`, `hint` (how to fix, NFR-020) and an optional `deta
 validation errors are converted into this hierarchy at the service boundary so the CLI never
 formats raw Pydantic output.
 
-## 6. Key flows
+## 5. Key flows
 
-### 6.1 `projgen init` (happy path)
+### 5.1 `projgen init` (happy path)
 
 1. Typer parses arguments and global flags; logging/console verbosity is configured.
 2. `Settings` is loaded with layered sources; explicit flags override everything.
@@ -305,7 +231,7 @@ formats raw Pydantic output.
 9. Optional git steps run.
 10. The report is printed and the exit code is returned.
 
-### 6.2 Conflict handling
+### 5.2 Conflict handling
 
 | Existing file | Content identical | Strategy | Result |
 |---------------|-------------------|----------|--------|
@@ -317,7 +243,7 @@ formats raw Pydantic output.
 | Yes | No | `ask` + interactive | prompt per file (with diff option) |
 | Yes | No | `ask` + non-interactive | `ConflictError` (exit 4) |
 
-### 6.3 Configuration resolution
+### 5.3 Configuration resolution
 
 ```mermaid
 flowchart LR
@@ -329,7 +255,7 @@ flowchart LR
     M --> V[Pydantic validation] --> S[Immutable Settings]
 ```
 
-## 7. Presets and template manifest
+## 6. Presets and template manifest
 
 A preset is a directory containing `preset.toml` and a `templates/` tree.
 
@@ -362,7 +288,7 @@ The manifest is parsed with `tomllib` into the `Preset` model. Because artifacts
 removing one is a template + manifest change only (FR-070). The templates in the projgen repo's own
 `.github/` directory are the reference for the `default` preset content.
 
-## 8. Cross-cutting concerns
+## 7. Cross-cutting concerns
 
 | Concern | Approach |
 |---------|----------|
@@ -374,7 +300,7 @@ removing one is a template + manifest change only (FR-070). The templates in the
 | **i18n** | English only (NFR-083); message strings centralized in `errors.py`/`reporters.py` to ease a future change. |
 | **Observability** | `--output json` provides a structured result for scripts; `--debug` prints tracebacks. |
 
-## 9. Testing strategy
+## 8. Testing strategy
 
 | Level | Scope | Techniques |
 |-------|-------|-----------|
@@ -387,7 +313,7 @@ removing one is a template + manifest change only (FR-070). The templates in the
 **Test seams:** `Prompter`, `Writer`, `FileReader`, `GitAdapter` are protocols injected into services,
 so tests never need to mock the terminal or global state.
 
-## 10. Extension points
+## 9. Extension points
 
 | Want to… | Do this |
 |----------|---------|
@@ -397,37 +323,3 @@ so tests never need to mock the terminal or global state.
 | Add a command | Add a module in `cli/`, register it in `cli/app.py`, delegate to a new service. |
 | Support another forge (GitLab…) | New preset + artifact destinations; no core changes expected. |
 | Third-party presets | Entry points group `projgen.presets` (future, FR-071). |
-
-## 11. Requirement coverage map
-
-| Area | Primary modules |
-|------|-----------------|
-| FR-001…007 (init, prompts, non-interactive) | `cli/init_cmd`, `services/init_service`, `ui/prompts`, `models/project` |
-| FR-010…018 (artifacts) | `presets/default`, `templating/` |
-| FR-020…024 (presets, templates) | `services/preset_service`, `models/preset`, `templating/loaders` |
-| FR-030…035 (safety) | `planning/conflicts`, `filesystem/` |
-| FR-040…043 (config) | `config/`, `cli/config_cmd` |
-| FR-050…056 (UX) | `cli/`, `ui/`, `errors.py` |
-| FR-060…062 (git) | `git/adapter` |
-| NFR-010…013 (reliability) | `planning/`, `templating/engine`, `errors.py`, `cli/app` |
-| NFR-040…044 (maintainability) | layered structure, tooling in [Tech Stack](./tech-stack.md) |
-| NFR-050…054 (testing) | `tests/`, §9 |
-| NFR-060…064 (security) | `templating/engine`, `filesystem/safe_path`, `git/adapter` |
-
-## 12. Suggested implementation roadmap
-
-| Milestone | Scope |
-|-----------|-------|
-| **M0 — Foundation** | `pyproject.toml`, src layout, Ruff/mypy/pytest in CI, `--version`, error model. |
-| **M1 — Core pipeline** | Models, template engine, `default` preset, `planner`, `DiskWriter`, `projgen init` (non-interactive, `--dry-run`, `--force`). |
-| **M2 — UX** | Interactive prompts, Rich reporter, conflict strategies, config layering. |
-| **M3 — Extras** | Git integration, `presets`/`config`/`validate` commands, JSON output, shell completion. |
-| **M4 — Release** | Snapshot suite, coverage gate, packaging, PyPI release workflow, README command reference. |
-
-## 13. Open architectural questions
-
-1. Should `--templates-dir` override single templates only, or also allow a complete custom manifest?
-2. Is a generated-files lock/manifest (e.g. `.projgen.lock` with template version and checksums) desirable
-   to enable a future `projgen update`?
-3. Should the year/date appear in generated files (e.g. LICENSE)? If so, it must be injected, with an
-   override flag to keep tests deterministic.
