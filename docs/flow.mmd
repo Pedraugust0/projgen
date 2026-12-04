@@ -1,0 +1,17 @@
+flowchart LR
+
+    projgen
+
+    subgraph initiate_project
+        project_name
+        project_type
+        generate_documentation
+        generate_github_flow
+
+        project_name --> project_type
+        project_type --> generate_documentation
+        generate_documentation --> generate_github_flow
+    end
+
+
+    projgen -- init --> initiate_project
