@@ -1,2 +1,3 @@
-def main() -> None:
-    print("Hello from projgen!")
+from importlib.metadata import version
+
+__version__ = version("projgen")
