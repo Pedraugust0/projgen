@@ -1,12 +1,15 @@
 import typer
 from typing import Annotated
+from projgen.ui.console import console
 
 from projgen import __version__
+
 
 app = typer.Typer(
     help="Generate standardized repository scaffolding.",
     no_args_is_help=True,
 )
+
 
 @app.callback(invoke_without_command=True)
 def root(
@@ -15,8 +18,9 @@ def root(
     """projgen: bootstrap repositories with standard templates."""
 
     if version:
-        typer.echo(f"projgen {__version__}")
+        console.print(f"[green bold underline]projgen[/] {__version__}")
         raise typer.Exit()
+
 
 def main() -> None:
     app()
