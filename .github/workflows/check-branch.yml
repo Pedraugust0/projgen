@@ -4,16 +4,22 @@ on:
   pull_request:
     branches:
       - main
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
 
 jobs:
   verify-source-branch:
     runs-on: ubuntu-latest
     steps:
       - name: Check if comes from development
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
         run: |
-          if [ "${{ github.head_ref }}" != "development" ]; then
-            echo "ERROR: pulls can only be made from development to main."
+          if [ "$HEAD_REF" != "development" ] || [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "ERROR: pulls to main can only be made from this repository's development branch."
             exit 1
-          else
-            echo "OK: PR coming from development."
           fi
+          echo "OK: PR coming from development."
